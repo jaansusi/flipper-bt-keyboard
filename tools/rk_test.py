@@ -313,7 +313,21 @@ async def main() -> int:
     p_mouse.add_argument("dy", type=int, nargs="?", default=0, help="down is positive")
     p_mouse.add_argument("--wheel", type=int, default=0, help="steps; positive scrolls up")
     p_mouse.add_argument("--click", choices=sorted(MOUSE_BUTTONS), help="click after moving")
-    p_mouse.add_argument("--raw", help="write raw hex bytes to the Mouse Report characteristic")
+    p_mouse.add_argument(
+        "--raw",
+        nargs="+",
+        metavar="HEX",
+        help="write raw 4-byte reports to the Mouse Report characteristic, in order, "
+        "on one connection (e.g. a drag: 01000000 01140000 00000000)",
+    )
+    p_mouse.add_argument("--interval", type=int, default=100, help="ms between --raw reports")
+    p_mouse.add_argument(
+        "--hold",
+        type=float,
+        default=0.0,
+        metavar="SECONDS",
+        help="stay connected this long after the last report (disconnecting releases held buttons)",
+    )
     p_suite = sub.add_parser("suite", help="run protocol tests T1–T10")
     p_suite.add_argument("--host-ssh", help="user@host of a Linux host running `cat >> FILE`")
     p_suite.add_argument("--host-file", default="/tmp/rk_out.txt")
@@ -349,9 +363,13 @@ async def main() -> int:
             await kb.write(data)
         elif args.command == "mouse":
             if args.raw:
-                await kb.write_mouse(bytes.fromhex(args.raw))
+                for i, data in enumerate(args.raw):
+                    if i:
+                        await asyncio.sleep(args.interval / 1000)
+                    await kb.write_mouse(bytes.fromhex(data))
             else:
                 await kb.mouse(args.dx, args.dy, args.wheel, args.click)
+            await asyncio.sleep(args.hold)
         elif args.command == "suite":
             host = Host(args.host_ssh, args.host_file)
             return 1 if await run_suite(kb, host, load_layout(), args.only) else 0

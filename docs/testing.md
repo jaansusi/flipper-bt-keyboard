@@ -23,6 +23,8 @@ python3 -m venv .venv && .venv/bin/pip install -r tools/requirements.txt
 .venv/bin/python tools/rk_test.py mouse 200 -50 --click left # move, then click
 .venv/bin/python tools/rk_test.py mouse --wheel -3           # scroll down 3 steps
 .venv/bin/python tools/rk_test.py mouse --raw 08000000       # invalid button bit: dropped
+.venv/bin/python tools/rk_test.py mouse --raw 01000000 01140000 00000000  # drag right
+.venv/bin/python tools/rk_test.py mouse --raw 01000000 --hold 2  # hold left; released at disconnect
 .venv/bin/python tools/rk_test.py suite --host-ssh user@testhost
 ```
 
