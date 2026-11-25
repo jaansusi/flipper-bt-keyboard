@@ -33,6 +33,8 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
   let page = "letters"; // compact layouts only
   let fullLayout = false;
   let wakeLock = null;
+  const viewport = document.querySelector('meta[name="viewport"]');
+  const viewportContent = viewport?.getAttribute("content") ?? "";
 
   // --- Keyboard -------------------------------------------------------------
 
@@ -199,13 +201,37 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
     }
   }
 
+  // iOS (seen in Bluefy): after rotating, a zoomed or scrolled page leaves taps
+  // hit-tested at an offset from where the view is drawn. While the view is open,
+  // zoom is locked to 1 and the page is kept scrolled to the top.
+  function lockViewport(lock) {
+    viewport?.setAttribute("content", lock ? `${viewportContent}, maximum-scale=1` : viewportContent);
+  }
+
+  function resetScroll() {
+    if (view.hidden) return;
+    window.scrollTo(0, 0);
+  }
+
+  function onViewportChange() {
+    resetScroll();
+    // iOS reports the new size before its rotation animation ends
+    setTimeout(resetScroll, 350);
+  }
+  window.addEventListener("resize", onViewportChange);
+  window.addEventListener("orientationchange", onViewportChange);
+  window.visualViewport?.addEventListener("resize", onViewportChange);
+
   function show(next) {
     setMode(next);
     if (!view.hidden) return;
     // Close the phone keyboard if a text field had focus
     document.activeElement?.blur?.();
+    lockViewport(true);
     view.hidden = false;
+    document.documentElement.classList.add("touch-open");
     document.body.classList.add("touch-open");
+    resetScroll();
     render();
     keepScreenOn();
     if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
@@ -219,7 +245,9 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
     releaseMouse();
     setPopup(false);
     view.hidden = true;
+    document.documentElement.classList.remove("touch-open");
     document.body.classList.remove("touch-open");
+    lockViewport(false);
     wakeLock?.release().catch(() => {});
     wakeLock = null;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

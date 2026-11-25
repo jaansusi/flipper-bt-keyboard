@@ -22,6 +22,7 @@ export class FlipperConnection extends EventTarget {
   #device = null;
   #characteristic = null;
   #mouseCharacteristic = null;
+  #mouseWithoutResponse = false;
   #state = "disconnected";
 
   get state() {
@@ -74,6 +75,16 @@ export class FlipperConnection extends EventTarget {
     if (!this.connected) throw new Error("Not connected");
     const characteristic = channel === "mouse" ? this.#mouseCharacteristic : this.#characteristic;
     if (!characteristic) throw new Error("The Flipper app has no mouse support; update it");
+    if (channel === "mouse" && this.#mouseWithoutResponse) {
+      try {
+        await characteristic.writeValueWithoutResponse(bytes);
+        return;
+      } catch (error) {
+        // Not supported by this browser after all: fall back for the rest of the connection
+        if (error?.name !== "NotSupportedError" && !(error instanceof TypeError)) throw error;
+        this.#mouseWithoutResponse = false;
+      }
+    }
     await characteristic.writeValueWithResponse(bytes);
   }
 
@@ -102,6 +113,10 @@ export class FlipperConnection extends EventTarget {
     } catch {
       this.#mouseCharacteristic = null;
     }
+    // Flipper app v0.6+: no round trip per mouse report (docs/bluetooth-protocol.md)
+    this.#mouseWithoutResponse =
+      this.#mouseCharacteristic?.properties?.writeWithoutResponse === true &&
+      typeof this.#mouseCharacteristic.writeValueWithoutResponse === "function";
   }
 
   // The Flipper requests pairing on connect; if the OS has not finished pairing

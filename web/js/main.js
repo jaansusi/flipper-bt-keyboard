@@ -46,6 +46,7 @@ const queue = new SendQueue((bytes, channel) => connection.write(bytes, channel)
   onError: (error) => showMessage(`Sending failed: ${error.message}`),
   // Held modifiers stay pressed through every report, from every input mode
   transform: (report) => withHeld(report, sticky.heldMask),
+  mouseInterval: TIMING.mouseWriteInterval,
 });
 const live = new LiveState({ platform: detectPlatform() });
 const composer = new ComposeSender(queue);
@@ -59,13 +60,17 @@ function send(reports) {
   if (connection.connected) queue.push(...reports);
 }
 
+// Shown on the page and, since it covers the page, in the full-screen view
 function showMessage(text) {
   $("message-text").textContent = text;
   $("message").hidden = false;
+  $("touch-message-text").textContent = text;
+  $("touch-message").hidden = false;
 }
 
 function hideMessage() {
   $("message").hidden = true;
+  $("touch-message").hidden = true;
 }
 
 // --- Connection -------------------------------------------------------------
@@ -97,7 +102,15 @@ function renderConnection() {
 }
 
 function setupConnection() {
+  let wasConnected = false;
+  let disconnecting = false;
   connection.addEventListener("statechange", () => {
+    // Dropped without Disconnect being pressed: say so, the status alone is easy to miss
+    if (wasConnected && connection.state === "disconnected" && !disconnecting) {
+      showMessage("Connection to the Flipper lost. Reconnect to continue.");
+    }
+    wasConnected = connection.connected;
+    if (connection.state !== "connected") disconnecting = false;
     if (!connection.connected) {
       composer.stop({ release: false });
       queue.clear();
@@ -126,8 +139,12 @@ function setupConnection() {
       );
     }
   });
-  $("disconnect").addEventListener("click", () => connection.disconnect());
+  $("disconnect").addEventListener("click", () => {
+    disconnecting = true;
+    connection.disconnect();
+  });
   $("message-close").addEventListener("click", hideMessage);
+  $("touch-message-close").addEventListener("click", hideMessage);
 }
 
 // --- Tabs -------------------------------------------------------------------

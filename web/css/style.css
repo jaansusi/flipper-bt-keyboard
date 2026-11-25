@@ -224,7 +224,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 
 /* --- Full-screen keyboard and trackpad ------------------------------------ */
 
-body.touch-open { overflow: hidden; }
+/* Nothing behind the view may scroll (iOS hit-tests taps at the scroll offset) */
+html.touch-open, body.touch-open { overflow: hidden; height: 100%; overscroll-behavior: none; }
 
 .touch-view {
   position: fixed;
@@ -280,6 +281,8 @@ body.touch-open { overflow: hidden; }
   font-size: 0.9rem;
 }
 .touch-banner[hidden] { display: none; }
+/* Errors, e.g. a failed connect: the view covers the page's own message */
+.touch-message { margin: 0; border-radius: 0; font-size: 0.9rem; max-height: 40dvh; overflow: auto; }
 .touch-banner button { min-height: 32px; padding: 2px 12px; }
 
 .touch-body {

@@ -99,7 +99,9 @@ static const BleGattCharacteristicParams rk_mouse_report_char_params = {
     .data.fixed.length = RK_MOUSE_REPORT_SIZE,
     .uuid.Char_UUID_128 = RK_MOUSE_REPORT_CHAR_UUID,
     .uuid_type = UUID_TYPE_128,
-    .char_properties = CHAR_PROP_WRITE,
+    // Without response: a client can send the next movement without waiting a
+    // round trip (docs/bluetooth-protocol.md). Pairing is still required.
+    .char_properties = CHAR_PROP_WRITE | CHAR_PROP_WRITE_WITHOUT_RESP,
     .security_permissions = ATTR_PERMISSION_AUTHEN_WRITE,
     .gatt_evt_mask = GATT_NOTIFY_ATTRIBUTE_WRITE,
     .is_variable = CHAR_VALUE_LEN_VARIABLE,

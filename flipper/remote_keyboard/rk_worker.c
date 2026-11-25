@@ -1,6 +1,7 @@
 #include "rk_worker.h"
 #include "rk_build.h"
 #include "rk_report.h"
+#include "rk_smooth.h"
 
 #include <furi.h>
 #include <furi_hal_usb_hid.h>
@@ -52,6 +53,8 @@ struct RkWorker {
     FuriMutex* lock;
     RkReport current;
     uint8_t mouse_buttons;
+    // Pointer movement waiting to be sent in small steps (rk_smooth.h)
+    RkSmoother smoother;
     RkWorkerStats stats;
     bool log_keys;
 };
@@ -144,10 +147,37 @@ static void rk_worker_log_report(RkWorker* worker, const RkReport* report, size_
         (unsigned)action_count);
 }
 
+static uint32_t rk_worker_now_ms(void) {
+    return furi_kernel_get_tick_frequency() == 1000 ?
+               furi_get_tick() :
+               (uint32_t)((uint64_t)furi_get_tick() * 1000 / furi_kernel_get_tick_frequency());
+}
+
+/* Send all smoothed movement now. Called with the lock held. */
+static void rk_worker_flush_movement(RkWorker* worker) {
+    int8_t dx, dy;
+    while(rk_smooth_flush(&worker->smoother, &dx, &dy)) {
+        if(!RK_USB_SERIAL_BUILD) furi_hal_hid_mouse_move(dx, dy);
+    }
+}
+
+/* Send the smoothed movement steps that are due. */
+static void rk_worker_step_movement(RkWorker* worker) {
+    furi_check(furi_mutex_acquire(worker->lock, FuriWaitForever) == FuriStatusOk);
+    int8_t dx, dy;
+    while(rk_smooth_step(&worker->smoother, rk_worker_now_ms(), &dx, &dy)) {
+        // A lost step only costs a little movement
+        if(!RK_USB_SERIAL_BUILD) furi_hal_hid_mouse_move(dx, dy);
+    }
+    furi_mutex_release(worker->lock);
+}
+
 static void rk_worker_apply(RkWorker* worker, const RkReport* next) {
     uint32_t started = furi_get_tick();
 
     furi_check(furi_mutex_acquire(worker->lock, FuriWaitForever) == FuriStatusOk);
+    // Keys and pointer stay in the order they were sent
+    rk_worker_flush_movement(worker);
     RkAction actions[RK_DIFF_ACTION_MAX];
     size_t count = rk_report_diff(&worker->current, next, actions);
     rk_worker_log_report(worker, next, count);
@@ -178,7 +208,9 @@ static void rk_worker_apply(RkWorker* worker, const RkReport* next) {
 
 /*
  * Mouse reports have no minimum time: the target only adds up movement, and
- * each USB call already waits for the previous report to be sent.
+ * each USB call already waits for the previous report to be sent. Movement goes
+ * to the smoother; buttons and the wheel are sent at once, after any movement
+ * still pending, so a click lands where the pointer should be.
  */
 static void rk_worker_apply_mouse(RkWorker* worker, const RkMouseReport* next) {
     uint32_t started = furi_get_tick();
@@ -200,8 +232,13 @@ static void rk_worker_apply_mouse(RkWorker* worker, const RkMouseReport* next) {
     // would leave the target with the wrong buttons, so only those are resent.
     bool buttons_delivered = true;
     for(size_t i = 0; i < count; i++) {
+        if(actions[i].type == RkMouseActionMove) {
+            rk_smooth_add(&worker->smoother, actions[i].dx, actions[i].dy, rk_worker_now_ms());
+            continue;
+        }
         bool button = actions[i].type == RkMouseActionRelease ||
                       actions[i].type == RkMouseActionPress;
+        if(button || actions[i].type == RkMouseActionScroll) rk_worker_flush_movement(worker);
         if(!rk_worker_mouse_call(&actions[i]) && button) buttons_delivered = false;
     }
     worker->mouse_buttons = next->buttons;
@@ -229,6 +266,7 @@ static void rk_worker_reset(RkWorker* worker, bool release_keys) {
     rk_worker_release_mouse();
     memset(&worker->current, 0, sizeof(worker->current));
     worker->mouse_buttons = 0;
+    rk_smooth_init(&worker->smoother);
     furi_mutex_release(worker->lock);
 }
 
@@ -251,9 +289,16 @@ static int32_t rk_worker_thread(void* context) {
             continue;
         }
 
+        // Wake up for the next movement step, if any
+        uint32_t timeout_ms = RK_QUEUE_POLL_TIMEOUT_MS;
+        if(rk_smooth_pending(&worker->smoother)) {
+            uint32_t wait = rk_smooth_wait_ms(&worker->smoother, rk_worker_now_ms());
+            if(wait < timeout_ms) timeout_ms = wait;
+        }
         RkItem next;
-        if(furi_message_queue_get(
-               worker->queue, &next, furi_ms_to_ticks(RK_QUEUE_POLL_TIMEOUT_MS)) != FuriStatusOk) {
+        if(furi_message_queue_get(worker->queue, &next, furi_ms_to_ticks(timeout_ms)) !=
+           FuriStatusOk) {
+            if(rk_worker_host_connected()) rk_worker_step_movement(worker);
             continue;
         }
 
@@ -268,6 +313,7 @@ static int32_t rk_worker_thread(void* context) {
         } else {
             rk_worker_apply(worker, &next.key);
         }
+        rk_worker_step_movement(worker);
     }
 
     return 0;
@@ -278,6 +324,7 @@ RkWorker* rk_worker_alloc(void) {
     memset(worker, 0, sizeof(RkWorker));
     worker->queue = furi_message_queue_alloc(RK_QUEUE_CAPACITY, sizeof(RkItem));
     worker->lock = furi_mutex_alloc(FuriMutexTypeNormal);
+    rk_smooth_init(&worker->smoother);
     worker->thread = furi_thread_alloc_ex(TAG, RK_WORKER_STACK_SIZE, rk_worker_thread, worker);
     return worker;
 }

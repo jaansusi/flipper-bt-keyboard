@@ -6,6 +6,8 @@ import { zeroReport } from "./report.js";
 
 const AXES = ["dx", "dy", "wheel"];
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const clamp = (value) => Math.max(-MOUSE_DELTA_MAX, Math.min(MOUSE_DELTA_MAX, value));
 
 export class SendQueue {
@@ -18,6 +20,8 @@ export class SendQueue {
   #idleWaiters = [];
   #generation = 0;
   #mouseUsed = false;
+  #mouseInterval;
+  #lastMouseWrite = -Infinity;
 
   /**
    * @param {(bytes: Uint8Array, channel: "key" | "mouse") => Promise<void>} write
@@ -25,12 +29,15 @@ export class SendQueue {
    * @param {{
    *   onError?: (error: Error) => void,
    *   transform?: (report: Uint8Array) => Uint8Array,
-   * }} options  transform is applied to every key report when it is pushed
+   *   mouseInterval?: number,
+   * }} options  transform is applied to every key report when it is pushed;
+   *   mouseInterval is the least time in ms between the starts of two mouse writes
    */
-  constructor(write, { onError, transform = (report) => report } = {}) {
+  constructor(write, { onError, transform = (report) => report, mouseInterval = 0 } = {}) {
     this.#write = write;
     this.#onError = onError;
     this.#transform = transform;
+    this.#mouseInterval = mouseInterval;
   }
 
   get pending() {
@@ -96,9 +103,18 @@ export class SendQueue {
     this.#running = true;
     try {
       while (this.#items.length > 0) {
+        if (this.#items[0].channel === "mouse") {
+          // Too soon after the last mouse write: wait, and let movement pile up meanwhile
+          const wait = this.#lastMouseWrite + this.#mouseInterval - performance.now();
+          if (wait > 0) {
+            await sleep(wait);
+            continue;
+          }
+        }
         const item = this.#items.shift();
         if (item.channel === "mouse") {
           this.#mouseUsed = true;
+          this.#lastMouseWrite = performance.now();
           await this.#writeWithRetry(makeMouseReport(item), "mouse");
           continue;
         }

@@ -36,6 +36,8 @@ export const TIMING = Object.freeze({
   repeatDelay: 400,
   repeatInterval: 50,
   pairingRetryDelay: 3000,
+  // Least time between mouse writes, so writes without response do not flood the link
+  mouseWriteInterval: 15,
   altGrWindow: 2,
   // Trackpad gestures (docs/web-client.md)
   tapMaxDuration: 250,

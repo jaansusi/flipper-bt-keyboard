@@ -9,3 +9,4 @@ node_modules/
 flipper/test/test_rk_report
 .vscode/
 *.dSYM/
+flipper/test/test_rk_smooth

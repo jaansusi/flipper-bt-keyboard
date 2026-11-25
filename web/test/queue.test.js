@@ -192,3 +192,26 @@ test("the transform applies to key reports only", async () => {
   await queue.whenIdle();
   assert.deepEqual(writes, ["mouse:02000000", "key:0400000000000000"]);
 });
+
+test("mouse writes are paced; movement piles up while waiting, keys are not delayed", async () => {
+  const times = [];
+  const writes = [];
+  const write = async (bytes, channel) => {
+    times.push(performance.now());
+    writes.push(`${channel}:${hex(bytes)}`);
+  };
+  const queue = new SendQueue(write, { mouseInterval: 40 });
+  queue.pushMouse({ dx: 1 }); // written straight away
+  await new Promise((r) => setTimeout(r, 5));
+  queue.pushMouse({ dx: 2 });
+  queue.pushMouse({ dx: 3 });
+  await queue.whenIdle();
+  assert.deepEqual(writes, ["mouse:00010000", "mouse:00050000"]);
+  assert.ok(times[1] - times[0] >= 39, `second mouse write after ${times[1] - times[0]} ms`);
+
+  // A key report waiting behind nothing goes out at once
+  const before = performance.now();
+  queue.push(A);
+  await queue.whenIdle();
+  assert.ok(performance.now() - before < 20);
+});
