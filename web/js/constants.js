@@ -35,6 +35,11 @@ export const TIMING = Object.freeze({
   composeIntervalMax: 1000,
   repeatDelay: 400,
   repeatInterval: 50,
+  // Repeat a key, in seconds
+  keyRepeatDefault: 1,
+  keyRepeatMin: 0.1,
+  keyRepeatMax: 3600,
+  keyRepeatMaxPending: 8, // queued reports above which a press is skipped
   pairingRetryDelay: 3000,
   // Least time between mouse writes, so writes without response do not flood the link
   mouseWriteInterval: 15,

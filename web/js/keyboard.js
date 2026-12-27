@@ -67,37 +67,45 @@ const mod = (label, bit, width = 1) => ({ type: "mod", mod: bit, label, width })
 const layer = (label, to, width = 1) => ({ type: "layer", to, label, width });
 const gap = (width) => ({ type: "gap", width });
 
-const bottomRow = (layerKey) => [
-  layerKey,
-  mod("Ctrl", MOD.LCTRL, 1.25),
-  mod("Alt", MOD.LALT, 1.25),
-  key("Space", 3),
-  key("Tab", 1.25),
-  key("Enter", 1.75),
-];
-
 /**
  * Compact layouts, for phones: letters, and a second page with digits,
  * symbols and arrows. Full layout: when the keyboard is at least
  * FULL_LAYOUT_MIN_WIDTH wide (tablets, landscape). Every row of a layout adds
- * up to the same width, in key units, so columns line up.
+ * up to the same width, in key units, so columns line up. The arrows form an
+ * inverted T, as on a real keyboard.
  */
 export const KEYBOARD_LAYOUTS = Object.freeze({
   letters: [
     letters("qwertyuiop"),
     [gap(0.5), ...letters("asdfghjkl"), gap(0.5)],
     [mod("Shift", MOD.LSHIFT, 1.5), ...letters("zxcvbnm"), key("Backspace", 1.5)],
-    bottomRow(layer("123", "symbols", 1.5)),
+    [
+      layer("123", "symbols", 1.5),
+      mod("Ctrl", MOD.LCTRL, 1.25),
+      mod("Alt", MOD.LALT, 1.25),
+      key("Space", 3),
+      key("Tab", 1.25),
+      key("Enter", 1.75),
+    ],
   ],
   symbols: [
     digits(),
     [key("Escape", 2), ...keys("Minus Equal BracketLeft BracketRight Backslash Semicolon Quote Backquote")],
     [
       mod("Shift", MOD.LSHIFT, 1.5),
-      ...keys("Comma Period Slash ArrowLeft ArrowUp ArrowDown ArrowRight"),
+      ...keys("Comma Period Slash"),
+      key("Tab", 2),
+      ...keys("ArrowUp Delete"),
       key("Backspace", 1.5),
     ],
-    bottomRow(layer("abc", "letters", 1.5)),
+    [
+      layer("abc", "letters", 1.5),
+      mod("Ctrl", MOD.LCTRL, 1.25),
+      mod("Alt", MOD.LALT, 1.25),
+      key("Space", 1.5),
+      ...keys("ArrowLeft ArrowDown ArrowRight"),
+      key("Enter", 1.5),
+    ],
   ],
   full: [
     [key("Backquote"), ...digits(), key("Minus"), key("Equal"), key("Backspace", 2)],
@@ -115,9 +123,10 @@ export const KEYBOARD_LAYOUTS = Object.freeze({
       mod("Ctrl", MOD.LCTRL, 1.5),
       mod("Win", MOD.LGUI, 1.25),
       mod("Alt", MOD.LALT, 1.25),
-      key("Space", 6.75),
+      key("Space", 6),
       mod("AltGr", MOD.RALT, 1.25),
       ...keys("ArrowLeft ArrowDown ArrowRight"),
+      gap(0.75),
     ],
   ],
 });

@@ -4,6 +4,7 @@ import { MOD } from "./constants.js";
 import { FULL_LAYOUT_MIN_WIDTH, KEYBOARD_LAYOUTS, TouchKeys } from "./keyboard.js";
 import { ModifierMode } from "./onscreen.js";
 import { TrackpadGestures } from "./trackpad.js";
+import { ScreenWakeLock } from "./wakelock.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -32,7 +33,7 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
   let mode = MODES.includes(storage.get("rk.view", "")) ? storage.get("rk.view", "") : "both";
   let page = "letters"; // compact layouts only
   let fullLayout = false;
-  let wakeLock = null;
+  const wakeLock = new ScreenWakeLock();
   const viewport = document.querySelector('meta[name="viewport"]');
   const viewportContent = viewport?.getAttribute("content") ?? "";
 
@@ -79,6 +80,7 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
       element.dataset.label = spec.label;
       element.dataset.shiftLabel = spec.shiftLabel;
     }
+    element.dataset.onPress = "";
     element.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
       event.preventDefault();
@@ -111,6 +113,7 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
       ...layout.map((row) => {
         const element = document.createElement("div");
         element.className = "tk-row";
+        element.style.setProperty("--units", row.reduce((sum, spec) => sum + spec.width, 0));
         element.append(...row.map(makeKey));
         return element;
       }),
@@ -150,6 +153,7 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
 
   view.querySelectorAll(".mouse-buttons button").forEach((element) => {
     const button = Number(element.dataset.button);
+    element.dataset.onPress = "";
     element.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
       event.preventDefault();
@@ -193,14 +197,6 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
     special.setAttribute("aria-expanded", String(open));
   }
 
-  async function keepScreenOn() {
-    try {
-      wakeLock = await navigator.wakeLock?.request("screen");
-    } catch {
-      // Not allowed (e.g. battery saver); the screen may turn off.
-    }
-  }
-
   // iOS (seen in Bluefy): after rotating, a zoomed or scrolled page leaves taps
   // hit-tested at an offset from where the view is drawn. While the view is open,
   // zoom is locked to 1 and the page is kept scrolled to the top.
@@ -209,9 +205,11 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
   }
 
   function resetScroll() {
-    if (view.hidden) return;
+    // While typing in a field, iOS scrolls it above the phone keyboard
+    if (view.hidden || document.activeElement?.matches("input")) return;
     window.scrollTo(0, 0);
   }
+  view.addEventListener("focusout", onViewportChange);
 
   function onViewportChange() {
     resetScroll();
@@ -233,7 +231,7 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
     document.body.classList.add("touch-open");
     resetScroll();
     render();
-    keepScreenOn();
+    wakeLock.on();
     if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(() => {});
     }
@@ -248,8 +246,7 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
     document.documentElement.classList.remove("touch-open");
     document.body.classList.remove("touch-open");
     lockViewport(false);
-    wakeLock?.release().catch(() => {});
-    wakeLock = null;
+    wakeLock.off();
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }
 
@@ -270,13 +267,9 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
   });
 
   document.addEventListener("visibilitychange", () => {
-    if (view.hidden) return;
-    if (document.visibilityState === "hidden") {
-      releaseKeys();
-      releaseMouse();
-    } else {
-      keepScreenOn();
-    }
+    if (view.hidden || document.visibilityState !== "hidden") return;
+    releaseKeys();
+    releaseMouse();
   });
 
   view.querySelectorAll(".segmented button").forEach((button) => {
@@ -318,6 +311,11 @@ export function setupTouchView({ connection, sticky, mouse, send, storage, build
     open,
     render,
     renderModifiers,
+    /** Mark the Special button while a key is being repeated from its popup. */
+    renderRepeat(running) {
+      special.toggleAttribute("data-repeating", running);
+      special.setAttribute("aria-label", running ? "Special, repeating a key" : "Special");
+    },
     /** Forget held keys and gestures; nothing can be sent any more. */
     disconnected() {
       touchKeys.releaseAll();

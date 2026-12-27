@@ -26,13 +26,41 @@
 <main>
   <section id="unsupported" class="card warning" hidden>
     <h2>This browser can't use Bluetooth</h2>
-    <p>Open this page in one of these browsers:</p>
-    <ul>
-      <li>Chrome or Edge on macOS, Windows or Linux</li>
-      <li>Chrome on Android</li>
-      <li>Bluefy on iPhone or iPad (free on the App Store)</li>
-    </ul>
-    <p class="hint">On Linux, Chrome may need Web Bluetooth turned on in <code>chrome://flags</code>.</p>
+    <div id="unsupported-browsers">
+      <p>Open this page in one of these browsers:</p>
+      <ul>
+        <li>Chrome or Edge on macOS, Windows or Linux</li>
+        <li>Chrome on Android</li>
+        <li>Bluefy on iPhone or iPad (free on the App Store)</li>
+      </ul>
+      <p class="hint">On Linux, Chrome may need Web Bluetooth turned on in <code>chrome://flags</code>.</p>
+    </div>
+    <div id="unsupported-ios" hidden>
+      <p>On iPhone and iPad this page needs Bluefy, a free browser with Bluetooth.</p>
+      <div class="row">
+        <a id="open-bluefy" class="button primary">Open in Bluefy</a>
+        <a class="button" href="https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055">Get Bluefy</a>
+      </div>
+      <p id="unsupported-ios-install" class="hint">For a home screen icon, tap Share in Safari, then Add to
+        Home Screen. The icon opens this page in Bluefy.</p>
+    </div>
+  </section>
+
+  <section id="install" class="card" aria-labelledby="install-title" hidden>
+    <h2 id="install-title">Install as an app</h2>
+    <div id="install-prompt" hidden>
+      <p>Opens from its own icon, without the browser's address bar, and works offline.</p>
+      <button id="install-now" type="button" class="primary">Install</button>
+    </div>
+    <div id="install-safari" hidden>
+      <p>Bluefy can't add home screen icons, but Safari can, and the icon then opens this page in Bluefy:</p>
+      <ol>
+        <li>Open this address in Safari: <span id="install-url" class="install-url"></span>
+          <button id="install-copy" type="button">Copy address</button></li>
+        <li>Tap Share, then Add to Home Screen.</li>
+      </ol>
+    </div>
+    <button id="install-dismiss" type="button">Not now</button>
   </section>
 
   <div id="message" class="message" role="alert" hidden>
@@ -108,8 +136,27 @@
     <label for="trackpad-speed">Trackpad speed</label>
     <input id="trackpad-speed" type="range" min="0.5" max="5" step="0.25">
     <label class="checkbox"><input id="natural-scroll" type="checkbox" checked> Natural scrolling: content follows the fingers</label>
+    <fieldset id="feedback">
+      <legend>Button feedback for on-screen keys</legend>
+      <label class="checkbox"><input id="feedback-vibrate" type="checkbox"> Vibrate</label>
+      <label class="checkbox"><input id="feedback-sound" type="checkbox"> Click sound</label>
+    </fieldset>
+    <button id="install-again" type="button" hidden>Install as an app</button>
   </details>
 </main>
+
+<template id="repeat-template">
+  <div class="repeat">
+    <p class="hint">Presses a key until you stop it, e.g. to get into the BIOS: start it, then
+      restart the target. Keep this page open.</p>
+    <div class="repeat-controls">
+      <label>Key <select></select></label>
+      <label>Every <input type="number" step="any" inputmode="decimal"> s</label>
+      <button type="button">Start</button>
+    </div>
+    <p class="hint repeat-status"></p>
+  </div>
+</template>
 
 <div id="touch-view" class="touch-view" hidden>
   <div class="touch-bar">

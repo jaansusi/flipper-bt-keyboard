@@ -20,6 +20,10 @@ https://jaansusi.github.io/flipper-bt-keyboard/.
 | [`keyboard.js`](../web/js/keyboard.js) | Full-screen keyboard layouts and held-key state |
 | [`trackpad.js`](../web/js/trackpad.js) | Trackpad gestures and movement to mouse reports |
 | [`mouse.js`](../web/js/mouse.js) | Building and validating mouse reports |
+| [`repeat.js`](../web/js/repeat.js) | Pressing a key at an interval |
+| [`feedback.js`](../web/js/feedback.js) | Vibration and click sound for on-screen keys |
+| [`install.js`](../web/js/install.js) | Installing the page as an app, handing over to Bluefy on iOS |
+| [`wakelock.js`](../web/js/wakelock.js) | Keeping the screen on |
 | [`compose.js`](../web/js/compose.js) | Compose mode: text to key presses |
 | [`layouts.js`](../web/js/layouts.js) | Loading and validating layout tables |
 | [`constants.js`](../web/js/constants.js) | UUIDs, modifier bits, timing |
@@ -41,7 +45,8 @@ turned off, and the button changes to **Reconnect**, which reuses the same
 device without the chooser.
 
 If the browser has no Web Bluetooth, the page shows the supported browsers
-instead of the Connect button.
+instead of the Connect button; on iOS it links to Bluefy (see
+[Installing](#installing-as-an-app)).
 
 **Stale pairing.** After **Forget paired devices** on the Flipper, sources
 still hold their old pairing keys, and connecting fails without asking
@@ -130,7 +135,8 @@ and never stored. "Press Enter after the password" (on by default) appends Enter
 ## On-screen keys and modifiers
 
 Key groups ([`onscreen.js`](../web/js/onscreen.js)): Modifiers, Keys, Arrows,
-Navigation, Combinations, F1–F12. Each group is collapsible, closed by default,
+Navigation, Combinations, F1–F12, Repeat a key. The arrows are laid out as on a
+keyboard, ↑ above ← ↓ →. Each group is collapsible, closed by default,
 and the page remembers which are open. A key button sends its keys, then
 releases. Arrow, Backspace, Delete and Page keys repeat while held (first repeat
 after 400 ms, then every 50 ms).
@@ -150,6 +156,41 @@ when the section is collapsed.
 Tapping a key or a section heading while the live typing area has focus does
 not move focus away (the page cancels `pointerdown`). So the phone keyboard stays
 open, and on a laptop held modifiers combine with live typing.
+
+### Repeat a key
+
+Presses one key right away and then every 0.1–3600 seconds (default 1) until
+stopped ([`repeat.js`](../web/js/repeat.js)), e.g. Del or F2 to get into the BIOS:
+start it, then restart the target. The Flipper drops keys while the target's USB is
+off and types again once it is back, so nothing has to be timed.
+
+- Each press is a normal press and release through the send queue. Held modifiers
+  apply; once-modifiers are left for the next key you press yourself. As with the
+  key buttons, the release also releases keys held at that moment on a keyboard.
+- The key and the interval can be changed while it runs, and are remembered.
+- It stops on a disconnect or a failed write. If more than a few reports are
+  waiting in the queue, a press is skipped instead of piling up.
+- The screen is kept on while it runs. Browsers slow down or stop timers in
+  hidden pages, so the page has to stay open.
+- The page and the full-screen popup each show the controls, with the same state.
+  While it runs, the section heading and the **Special** button are marked.
+
+### Button feedback
+
+Settings has two switches, both off by default
+([`feedback.js`](../web/js/feedback.js)). They apply to the special keys, the
+full-screen keyboard and the mouse buttons.
+
+- **Vibrate:** the Vibration API on Android. iPhones have none, but play a tick
+  when a tap toggles an `<input type="checkbox" switch>` (iOS 18 and later). iOS
+  26.5 and later ignore scripted toggles, so when a finger lifts from a key, an
+  invisible label with a switch is put inside that key for the tap's click to
+  land on. So on iPhones the tick comes when the finger lifts, once per tap, and
+  not while several fingers are down. Hidden where neither works.
+- **Click sound:** a short noise made with Web Audio; no audio file.
+
+Keys that act on touch (repeating keys, the full-screen keyboard, mouse buttons)
+give feedback on touch, the others when tapped. Auto-repeat gives none.
 
 ## Full-screen keyboard and trackpad
 
@@ -174,9 +215,9 @@ beside it on wide landscape screens.
 Physical keys with US labels ([`keyboard.js`](../web/js/keyboard.js)), sent as
 key usages like a laptop keyboard in live mode, so the target applies its own
 layout and the labels are only right for a US target layout. On phones the
-keyboard has two pages, letters and **123** (digits, symbols, Esc and arrows);
+keyboard has two pages, letters and **123** (digits, symbols, Esc, Del and arrows);
 when the keyboard is at least 700 px wide (tablets, landscape) it shows one
-full layout with all of them, Win and AltGr.
+full layout with all of them, Win and AltGr. The arrows form an inverted T in both.
 
 - A key goes down when the finger touches it and up when it lifts, so holding
   a key makes the target auto-repeat it. Several fingers can hold several keys
@@ -260,6 +301,21 @@ downloads the new one in the background and shows it on the next reload.
 `web/test/precache.test.js` checks that the cache list matches the files in
 `web/`. Bluefy on iOS may not support service workers; the page still works online.
 
+## Installing as an app
+
+[`install.js`](../web/js/install.js) shows an **Install as an app** card where it is
+possible. **Not now** hides it for good; Settings then has a button to show it again.
+
+| Where | What happens |
+|---|---|
+| Chrome, Edge (Android, desktop) | The page keeps the browser's `beforeinstallprompt` event; **Install** opens its dialog |
+| Bluefy | Steps for adding the icon with Safari, since Bluefy cannot add home screen icons |
+| Safari and other iOS browsers | No Bluetooth: **Open in Bluefy** and an App Store link |
+| The home screen icon on iOS | Opens the page as a web app, which has no Bluetooth either, so it goes straight on to Bluefy; **Open in Bluefy** stays as a fallback |
+
+The links to Bluefy are `bluefy://open?url=<encoded page address>`. Bluefy does not
+document this format; other projects report that it works.
+
 ## Hosting and security
 
 - Served over HTTPS from GitHub Pages; Web Bluetooth requires a secure context
@@ -270,7 +326,8 @@ downloads the new one in the background and shows it on the next reload.
 - No third-party scripts, fonts or analytics.
 - `localStorage` holds only settings: selected layout, character delay, last tab,
   which key groups are open, the full-screen view's mode, trackpad speed and
-  scroll direction. Every access is wrapped in `try/catch`, so the
+  scroll direction, the key and interval to repeat, button feedback, and whether
+  the install card was dismissed. Every access is wrapped in `try/catch`, so the
   page works without storage.
 
 ## Local development

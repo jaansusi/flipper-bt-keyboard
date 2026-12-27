@@ -3,6 +3,8 @@
 import { TIMING } from "./constants.js";
 import { bluetoothSupported, FlipperConnection } from "./ble.js";
 import { ComposeSender, clampInterval, textToStrokes } from "./compose.js";
+import { ButtonFeedback } from "./feedback.js";
+import { setupInstall } from "./install.js";
 import { CODE_TO_USAGE } from "./keymap.js";
 import { loadLayout, loadLayoutIndex } from "./layouts.js";
 import { attachLiveCapture, detectPlatform, LiveState } from "./live.js";
@@ -15,10 +17,12 @@ import {
   withHeld,
 } from "./onscreen.js";
 import { SendQueue } from "./queue.js";
+import { KeyRepeater, REPEAT_KEYS } from "./repeat.js";
 import { makeReport, zeroReport } from "./report.js";
 import { attachTextInput } from "./textinput.js";
 import { setupTouchView } from "./touchview.js";
 import { clampSpeed, MouseSender } from "./trackpad.js";
+import { ScreenWakeLock } from "./wakelock.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -43,7 +47,10 @@ const storage = {
 const connection = new FlipperConnection();
 const sticky = new StickyModifiers();
 const queue = new SendQueue((bytes, channel) => connection.write(bytes, channel), {
-  onError: (error) => showMessage(`Sending failed: ${error.message}`),
+  onError: (error) => {
+    repeater.stop();
+    showMessage(`Sending failed: ${error.message}`);
+  },
   // Held modifiers stay pressed through every report, from every input mode
   transform: (report) => withHeld(report, sticky.heldMask),
   mouseInterval: TIMING.mouseWriteInterval,
@@ -53,6 +60,13 @@ const composer = new ComposeSender(queue);
 const mouse = new MouseSender((state) => {
   if (connection.connected && connection.mouseSupported) queue.pushMouse(state);
 });
+const repeater = new KeyRepeater((code) => {
+  // Skip a press rather than pile them up while the link is stalled
+  if (queue.pending < TIMING.keyRepeatMaxPending) {
+    send(buttonReports({ mods: 0, keys: [CODE_TO_USAGE[code]] }));
+  }
+});
+const feedback = new ButtonFeedback();
 let layout = null;
 let touchView = null;
 
@@ -113,6 +127,7 @@ function setupConnection() {
     if (connection.state !== "connected") disconnecting = false;
     if (!connection.connected) {
       composer.stop({ release: false });
+      repeater.stop();
       queue.clear();
       live.releaseAll();
       sticky.clear();
@@ -246,6 +261,23 @@ function setupCompose() {
   });
 }
 
+function setupFeedback() {
+  for (const [id, key, available] of [
+    ["feedback-vibrate", "vibrate", feedback.canVibrate],
+    ["feedback-sound", "sound", feedback.canPlaySound],
+  ]) {
+    const checkbox = $(id);
+    checkbox.closest("label").hidden = !available;
+    checkbox.checked = feedback[key] = storage.get(`rk.${key}`, "0") === "1";
+    checkbox.addEventListener("change", () => {
+      feedback[key] = checkbox.checked;
+      storage.set(`rk.${key}`, checkbox.checked ? "1" : "0");
+      if (checkbox.checked) feedback.play();
+    });
+  }
+  $("feedback").hidden = !feedback.canVibrate && !feedback.canPlaySound;
+}
+
 async function setupLayouts() {
   const select = $("layout");
   try {
@@ -368,6 +400,7 @@ function makeKeyButton(button) {
   let delayTimer = null;
   let repeatTimer = null;
   let mods = 0;
+  element.dataset.onPress = "";
   const stop = () => {
     clearTimeout(delayTimer);
     clearInterval(repeatTimer);
@@ -432,10 +465,74 @@ function buildKeyGroups(groups, options) {
 
   for (const group of KEY_GROUPS) {
     const keys = document.createElement("div");
-    keys.className = "keys";
+    keys.className = group.layout ? `keys keys-${group.layout}` : "keys";
     keys.append(...group.buttons.map(makeKeyButton));
     groups.append(makeGroup(group.id, group.label, [keys], options));
   }
+  groups.append(makeRepeatGroup(options));
+}
+
+/** Repeat a key: the page and the full-screen popup each have one, showing the same state. */
+function makeRepeatGroup(options) {
+  const content = $("repeat-template").content.cloneNode(true);
+  const key = content.querySelector("select");
+  const seconds = content.querySelector("input");
+  const toggle = content.querySelector("button");
+  const status = content.querySelector(".repeat-status");
+  for (const group of REPEAT_KEYS) {
+    const optgroup = document.createElement("optgroup");
+    optgroup.label = group.label;
+    optgroup.append(...group.keys.map(({ code, label }) => new Option(label, code)));
+    key.append(optgroup);
+  }
+  seconds.min = TIMING.keyRepeatMin;
+  seconds.max = TIMING.keyRepeatMax;
+
+  key.addEventListener("change", () => repeater.configure({ code: key.value }));
+  seconds.addEventListener("change", () => repeater.configure({ seconds: seconds.value }));
+  toggle.addEventListener("click", () => (repeater.running ? repeater.stop() : repeater.start()));
+
+  const details = makeGroup("repeat", "Repeat a key", [content], options);
+  const badge = document.createElement("span");
+  badge.className = "badge";
+  details.querySelector("summary").append(badge);
+
+  const render = () => {
+    const { running, label, count } = repeater;
+    key.value = repeater.code;
+    // Not while it is being typed
+    if (document.activeElement !== seconds) seconds.value = repeater.seconds;
+    toggle.textContent = running ? "Stop" : "Start";
+    toggle.classList.toggle("primary", running);
+    badge.textContent = running ? `${label} every ${repeater.seconds} s` : "";
+    status.textContent = running ? `Pressed ${label} ${count} time${count === 1 ? "" : "s"}` : "";
+  };
+  // Show the value in use, e.g. after an out-of-range one was typed
+  seconds.addEventListener("blur", render);
+  repeater.addEventListener("change", render);
+  render();
+  return details;
+}
+
+function setupRepeat() {
+  repeater.configure({
+    code: storage.get("rk.repeatKey", repeater.code),
+    seconds: storage.get("rk.repeatSeconds", repeater.seconds),
+  });
+  const wakeLock = new ScreenWakeLock();
+  let wasRunning = false;
+  repeater.addEventListener("change", () => {
+    const { running } = repeater;
+    if (!running || !wasRunning) {
+      storage.set("rk.repeatKey", repeater.code);
+      storage.set("rk.repeatSeconds", String(repeater.seconds));
+    }
+    if (running === wasRunning) return;
+    wasRunning = running;
+    if (running) wakeLock.on();
+    else wakeLock.off();
+    touchView?.renderRepeat(running);
+  });
 }
 
 function setupKeys() {
@@ -474,10 +571,13 @@ function setupTouch() {
 // --- Start ------------------------------------------------------------------
 
 async function init() {
+  setupInstall({ storage });
   setupTabs();
   setupConnection();
   setupCompose();
+  setupFeedback();
   setupLive();
+  setupRepeat();
   setupKeys();
   setupTouch();
   renderModifiers();

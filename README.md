@@ -42,6 +42,8 @@ flowchart LR
   from a laptop keyboard including arrows, F-keys and shortcuts.
 - **Special keys:** Esc, Tab, arrows, F1–F12, Ctrl+Alt+Del and more. Modifiers
   apply to the next key or stay held, e.g. Alt held while Tab switches windows.
+- **Repeat a key:** presses a chosen key every few seconds until stopped, e.g.
+  to catch the BIOS key while the target restarts.
 - **Full screen keyboard and trackpad:** an on-screen keyboard, a trackpad
   that moves the target's mouse pointer, or both at once; special keys open in
   a popup. The trackpad does not work in a legacy BIOS.
@@ -65,6 +67,10 @@ support Web Bluetooth.
 2. Plug the Flipper into the target and start **Apps → USB → Remote Keyboard**.
 3. Open **https://jaansusi.github.io/flipper-bt-keyboard/** on the source, tap
    **Connect** and select the Flipper.
+
+To open the page from its own icon: on Android and computers, press **Install** on
+the page. On iPhone, open the page in Safari and use Share → Add to Home Screen;
+the icon then opens the page in Bluefy.
 
 ## Documentation
 

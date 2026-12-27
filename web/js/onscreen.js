@@ -33,9 +33,10 @@ export const KEY_GROUPS = Object.freeze([
   {
     id: "arrows",
     label: "Arrows",
+    layout: "arrows", // ↑ above ← ↓ →; style.css relies on this order
     buttons: [
-      key("←", K.ArrowLeft, { repeat: true, aria: "Left arrow" }),
       key("↑", K.ArrowUp, { repeat: true, aria: "Up arrow" }),
+      key("←", K.ArrowLeft, { repeat: true, aria: "Left arrow" }),
       key("↓", K.ArrowDown, { repeat: true, aria: "Down arrow" }),
       key("→", K.ArrowRight, { repeat: true, aria: "Right arrow" }),
     ],

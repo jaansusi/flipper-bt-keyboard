@@ -18,6 +18,22 @@ test("every key has a valid usage and every row of a layout has the same width",
   }
 });
 
+test("arrows form an inverted T: up right above down, left and right beside it", () => {
+  const withArrows = Object.entries(KEYBOARD_LAYOUTS).filter(([name]) => name !== "letters");
+  for (const [name, rows] of withArrows) {
+    const position = (code) => {
+      for (const [y, row] of rows.entries()) {
+        const i = row.findIndex((k) => k.code === code);
+        if (i !== -1) return { x: row.slice(0, i).reduce((sum, k) => sum + k.width, 0), y };
+      }
+    };
+    const { x, y } = position("ArrowDown");
+    assert.deepEqual(position("ArrowUp"), { x, y: y - 1 }, name);
+    assert.deepEqual(position("ArrowLeft"), { x: x - 1, y }, name);
+    assert.deepEqual(position("ArrowRight"), { x: x + 1, y }, name);
+  }
+});
+
 test("pages link to each other", () => {
   const layers = (name) => KEYBOARD_LAYOUTS[name].flat().filter((k) => k.type === "layer");
   assert.deepEqual(

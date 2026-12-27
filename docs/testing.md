@@ -5,7 +5,7 @@
 | What | Command | Covers |
 |---|---|---|
 | Flipper report logic (C) | `make -C flipper/test test` | Key and mouse report validation, write validation, press/release diff order. Built with the host compiler, AddressSanitizer and UBSan. |
-| Web client (JavaScript) | `cd web && npm test` | Key and mouse reports, send queue (pairing, mouse merging and splitting, order), live-mode state and platform quirks, phone text diffing, on-screen keys and modifier modes, full-screen keyboard layouts and held keys, trackpad gestures, compose mode, layouts, offline cache list |
+| Web client (JavaScript) | `cd web && npm test` | Key and mouse reports, send queue (pairing, mouse merging and splitting, order), live-mode state and platform quirks, phone text diffing, on-screen keys and modifier modes, full-screen keyboard layouts and held keys, trackpad gestures, repeating a key, install and vibration detection, compose mode, layouts, offline cache list |
 
 Both run in CI on every push (see [releasing.md](releasing.md)).
 
@@ -69,6 +69,10 @@ still work and clicks only cost a log warning where the target uses the boot
 protocol. The web client's full-screen view was checked in headless Chrome with
 phone and tablet emulation and a fake Bluetooth device (below), not on a
 real phone.
+
+Repeat a key, button feedback and the install card were checked the same way.
+Not yet tried on real devices: catching a BIOS key on a restarting target, the
+vibration on an iPhone, and opening Bluefy from a home screen icon.
 
 ## Browser checks without a Flipper
 
