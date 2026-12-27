@@ -29,6 +29,7 @@ const PRECACHE = [
   "js/queue.js",
   "js/repeat.js",
   "js/report.js",
+  "js/stats.js",
   "js/textinput.js",
   "js/touchview.js",
   "js/trackpad.js",

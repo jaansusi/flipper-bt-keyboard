@@ -16,14 +16,23 @@
 <body>
 <header class="topbar">
   <h1>Remote Keyboard</h1>
-  <div class="connection">
+  <div class="health">
     <span id="status" class="status" data-state="disconnected" role="status">Disconnected</span>
+    <span class="stat opt" title="Time since connecting">Up <b id="stat-time">–</b></span>
+    <span class="stat" title="Average time the Flipper took to confirm the last key reports">Link <b id="stat-link">–</b></span>
+    <span class="stat opt" title="Reports waiting to be sent">Queue <b id="stat-queue">0</b></span>
+    <span class="stat opt" title="Reports sent since connecting. A key press takes two: press and release.">Reports <b id="stat-keys">0</b> key <b id="stat-mouse-reports">0</b> mouse</span>
+    <span class="stat opt">Mouse <b id="stat-mouse">–</b></span>
+    <span class="stat stat-mods" title="Active modifiers"><b class="modifier-badge"></b></span>
+  </div>
+  <div class="connection">
     <button id="connect" class="primary" type="button">Connect</button>
     <button id="disconnect" type="button" hidden>Disconnect</button>
   </div>
 </header>
 
 <main>
+  <div class="notices">
   <section id="unsupported" class="card warning" hidden>
     <h2>This browser can't use Bluetooth</h2>
     <div id="unsupported-browsers">
@@ -67,15 +76,21 @@
     <span id="message-text"></span>
     <button id="message-close" type="button" class="link" aria-label="Dismiss">✕</button>
   </div>
+  </div>
 
+  <div class="columns">
+  <div class="box input-box">
   <div class="tabs" role="tablist" aria-label="Input mode">
     <button type="button" role="tab" id="tab-compose" aria-controls="panel-compose">Type text</button>
     <button type="button" role="tab" id="tab-live" aria-controls="panel-live">Live keyboard</button>
     <button type="button" role="tab" id="tab-touch" aria-controls="panel-touch">Full screen</button>
   </div>
 
-  <section id="panel-compose" class="card" role="tabpanel" aria-labelledby="tab-compose">
-    <label for="compose-text">Text to type</label>
+  <section id="panel-compose" class="box-body panel" role="tabpanel" aria-labelledby="tab-compose">
+    <div class="field-head">
+      <label for="compose-text">Text to type</label>
+      <span id="compose-meta" class="hint"></span>
+    </div>
     <textarea id="compose-text" rows="5" autocomplete="off" autocorrect="off"
               autocapitalize="off" spellcheck="false"
               placeholder="Type or paste text, then press Send. New lines are sent as Enter."></textarea>
@@ -85,16 +100,16 @@
       <span id="compose-progress" class="hint" aria-live="polite"></span>
     </div>
 
-    <label for="password">Password</label>
-    <div class="row">
+    <div class="row password-row">
+      <label for="password">Password</label>
       <input id="password" type="password" autocomplete="off" autocapitalize="off"
              spellcheck="false" placeholder="Masked, never stored">
       <button id="password-send" type="button" class="sends">Send</button>
+      <label class="checkbox"><input id="password-enter" type="checkbox" checked> Press Enter after the password</label>
     </div>
-    <label class="checkbox"><input id="password-enter" type="checkbox" checked> Press Enter after the password</label>
   </section>
 
-  <section id="panel-live" class="card" role="tabpanel" aria-labelledby="tab-live" hidden>
+  <section id="panel-live" class="box-body panel" role="tabpanel" aria-labelledby="tab-live" hidden>
     <div id="live-touch" hidden>
       <label for="live-text">Tap here to open your keyboard. Each key is sent as you type.</label>
       <input id="live-text" class="live-text" type="text" autocomplete="off" autocorrect="off"
@@ -106,12 +121,12 @@
         <span class="capture-active">Typing goes to the target. Click outside to stop.</span>
       </div>
       <div class="row">
-        <button id="fullscreen" type="button" hidden>Fullscreen: also capture Alt+Tab, Win key, Ctrl+W</button>
+        <button id="fullscreen" type="button" title="Hold Esc to leave" hidden>Fullscreen: also capture Alt+Tab, Win key, Ctrl+W</button>
       </div>
     </div>
   </section>
 
-  <section id="panel-touch" class="card" role="tabpanel" aria-labelledby="tab-touch" hidden>
+  <section id="panel-touch" class="box-body panel" role="tabpanel" aria-labelledby="tab-touch" hidden>
     <p class="hint">An on-screen keyboard and a trackpad that fill the screen. Special keys open
       from a button. The trackpad moves the target's mouse pointer, which works in operating
       systems and most UEFI setups, but not in a legacy BIOS.</p>
@@ -121,28 +136,46 @@
       <button type="button" data-open-view="trackpad">Trackpad</button>
     </div>
   </section>
+  </div>
 
-  <section class="card" aria-labelledby="keys-title">
-    <h2 id="keys-title">Special keys</h2>
+  <div class="side">
+  <section class="box" aria-labelledby="keys-title">
+    <div class="box-head">
+      <h2 id="keys-title">Special keys</h2>
+      <span class="box-note">Modifiers: once → held → off</span>
+    </div>
     <div id="key-groups" class="key-groups"></div>
   </section>
 
-  <details id="settings" class="card settings">
-    <summary>Settings</summary>
-    <label for="layout">Target keyboard layout</label>
-    <select id="layout"></select>
-    <label for="interval">Delay between characters when sending text (ms)</label>
-    <input id="interval" type="number" min="16" max="1000" step="1" inputmode="numeric">
-    <label for="trackpad-speed">Trackpad speed</label>
-    <input id="trackpad-speed" type="range" min="0.5" max="5" step="0.25">
-    <label class="checkbox"><input id="natural-scroll" type="checkbox" checked> Natural scrolling: content follows the fingers</label>
-    <fieldset id="feedback">
-      <legend>Button feedback for on-screen keys</legend>
-      <label class="checkbox"><input id="feedback-vibrate" type="checkbox"> Vibrate</label>
-      <label class="checkbox"><input id="feedback-sound" type="checkbox"> Click sound</label>
-    </fieldset>
-    <button id="install-again" type="button" hidden>Install as an app</button>
+  <details id="settings" class="box settings">
+    <summary class="box-head">Settings</summary>
+    <div class="box-body props">
+      <div class="prop">
+        <label for="layout">Target keyboard layout</label>
+        <select id="layout"></select>
+      </div>
+      <div class="prop">
+        <label for="interval">Delay between characters when sending text (ms)</label>
+        <input id="interval" type="number" min="16" max="1000" step="1" inputmode="numeric">
+      </div>
+      <div class="prop">
+        <label for="trackpad-speed">Trackpad speed</label>
+        <span class="range">
+          <input id="trackpad-speed" type="range" min="0.5" max="5" step="0.25">
+          <output id="trackpad-speed-value" for="trackpad-speed"></output>
+        </span>
+      </div>
+      <label class="checkbox"><input id="natural-scroll" type="checkbox" checked> Natural scrolling: content follows the fingers</label>
+      <fieldset id="feedback">
+        <legend>Button feedback for on-screen keys</legend>
+        <label class="checkbox"><input id="feedback-vibrate" type="checkbox"> Vibrate</label>
+        <label class="checkbox"><input id="feedback-sound" type="checkbox"> Click sound</label>
+      </fieldset>
+      <button id="install-again" type="button" hidden>Install as an app</button>
+    </div>
   </details>
+  </div>
+  </div>
 </main>
 
 <template id="repeat-template">
@@ -153,8 +186,8 @@
       <label>Key <select></select></label>
       <label>Every <input type="number" step="any" inputmode="decimal"> s</label>
       <button type="button">Start</button>
+      <span class="hint repeat-status"></span>
     </div>
-    <p class="hint repeat-status"></p>
   </div>
 </template>
 
@@ -166,6 +199,7 @@
       <button type="button" data-mode="both">Both</button>
       <button type="button" data-mode="trackpad">Trackpad</button>
     </div>
+    <span id="touch-info" class="touch-info"></span>
     <button id="touch-special" type="button" aria-expanded="false" aria-controls="touch-popup">Special</button>
     <button id="touch-exit" type="button" aria-label="Exit full screen">✕</button>
   </div>

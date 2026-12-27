@@ -26,8 +26,34 @@ https://jaansusi.github.io/flipper-bt-keyboard/.
 | [`wakelock.js`](../web/js/wakelock.js) | Keeping the screen on |
 | [`compose.js`](../web/js/compose.js) | Compose mode: text to key presses |
 | [`layouts.js`](../web/js/layouts.js) | Loading and validating layout tables |
+| [`stats.js`](../web/js/stats.js) | Figures for the status strip and the text summary |
 | [`constants.js`](../web/js/constants.js) | UUIDs, modifier bits, timing |
 | [`sw.js`](../web/sw.js) | Service worker for offline use |
+
+## Page layout
+
+- **Wide windows** (at least 900 × 600 px): two columns that fill the window, input on
+  the left, special keys and settings on the right. Each scrolls by itself, so the
+  top bar stays visible.
+- **Narrower:** one column. From 560 px a key group's heading sits beside its keys,
+  below that above them.
+- **Touch screens** (`pointer: coarse`): 44 px buttons and 16 px field text, as iOS
+  zooms in on fields with smaller text. With a mouse, controls are 26 px high.
+
+The top bar shows figures the page has or measures itself; nothing comes back
+from the Flipper apart from write confirmations:
+
+| Figure | Meaning |
+|---|---|
+| Up | Time since connecting |
+| Link | Average time of the last 8 key writes, until confirmed |
+| Queue | Reports waiting to be sent |
+| Reports | Key and mouse reports written since connecting (a key press takes two) |
+| Mouse | Whether the Flipper app has the Mouse Report characteristic |
+| Modifiers | Those set to once or held, while there are any |
+
+Below 1100 px only Link and the modifiers are shown, below 700 px neither. The
+full-screen view shows the device name and Link in its bar from 700 px.
 
 ## Connecting
 
@@ -123,6 +149,9 @@ Type or paste text, then Send ([`compose.js`](../web/js/compose.js)):
    and counted.
 3. Each stroke is sent as a press report and a release report. The page waits for
    the queue to drain, then waits the character delay before the next character.
+   Above the text box the page shows the number of characters and lines, how many
+   are not in the layout, and the time it will take: one write per stroke plus the
+   delays. Before the first key write the link speed is unknown, so it says "at least".
 4. The page shows progress, then "Sent N characters, skipped M". Stop empties the
    queue and releases everything.
 
@@ -136,8 +165,9 @@ and never stored. "Press Enter after the password" (on by default) appends Enter
 
 Key groups ([`onscreen.js`](../web/js/onscreen.js)): Modifiers, Keys, Arrows,
 Navigation, Combinations, F1–F12, Repeat a key. The arrows are laid out as on a
-keyboard, ↑ above ← ↓ →. Each group is collapsible, closed by default,
-and the page remembers which are open. A key button sends its keys, then
+keyboard, ↑ above ← ↓ →. Each group is collapsible, and
+the page remembers which are open. By default they and Settings are open in windows of
+at least 560 × 600 px, and closed on phones. A key button sends its keys, then
 releases. Arrow, Backspace, Delete and Page keys repeat while held (first repeat
 after 400 ms, then every 50 ms).
 

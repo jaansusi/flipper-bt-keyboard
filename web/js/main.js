@@ -1,6 +1,6 @@
 // Page wiring. All protocol logic lives in the other modules.
 
-import { TIMING } from "./constants.js";
+import { REPORT_SIZE, TIMING } from "./constants.js";
 import { bluetoothSupported, FlipperConnection } from "./ble.js";
 import { ComposeSender, clampInterval, textToStrokes } from "./compose.js";
 import { ButtonFeedback } from "./feedback.js";
@@ -19,6 +19,7 @@ import {
 import { SendQueue } from "./queue.js";
 import { KeyRepeater, REPEAT_KEYS } from "./repeat.js";
 import { makeReport, zeroReport } from "./report.js";
+import { formatDuration, LinkStats, typingTime } from "./stats.js";
 import { attachTextInput } from "./textinput.js";
 import { setupTouchView } from "./touchview.js";
 import { clampSpeed, MouseSender } from "./trackpad.js";
@@ -46,7 +47,14 @@ const storage = {
 
 const connection = new FlipperConnection();
 const sticky = new StickyModifiers();
-const queue = new SendQueue((bytes, channel) => connection.write(bytes, channel), {
+const stats = new LinkStats();
+async function write(bytes, channel) {
+  const start = performance.now();
+  await connection.write(bytes, channel);
+  const reports = channel === "mouse" ? 1 : bytes.length / REPORT_SIZE;
+  stats.wrote(channel, reports, performance.now() - start);
+}
+const queue = new SendQueue(write, {
   onError: (error) => {
     repeater.stop();
     showMessage(`Sending failed: ${error.message}`);
@@ -69,6 +77,9 @@ const repeater = new KeyRepeater((code) => {
 const feedback = new ButtonFeedback();
 let layout = null;
 let touchView = null;
+
+// Room to show everything (not on phones): special keys and settings start open
+const roomy = matchMedia("(min-width: 560px) and (min-height: 600px)").matches;
 
 function send(reports) {
   if (connection.connected) queue.push(...reports);
@@ -113,6 +124,38 @@ function renderConnection() {
   $("capture").setAttribute("aria-disabled", String(!connected));
   $("live-text").disabled = !connected;
   touchView?.render();
+  renderStats();
+}
+
+/** The figures in the top bar, and in the full-screen view's bar when it is wide. */
+function renderStats() {
+  const { latency } = stats;
+  const duration = stats.duration(performance.now());
+  const link = latency === null ? "–" : `${Math.round(latency)} ms`;
+  $("stat-time").textContent = duration === null ? "–" : formatDuration(duration);
+  $("stat-link").textContent = link;
+  $("stat-queue").textContent = queue.pending;
+  $("stat-keys").textContent = stats.keyReports;
+  $("stat-mouse-reports").textContent = stats.mouseReports;
+
+  const mouseMissing = connection.connected && !connection.mouseSupported;
+  const mouseStat = $("stat-mouse");
+  mouseStat.textContent = !connection.connected ? "–" : mouseMissing ? "no" : "yes";
+  mouseStat.parentElement.classList.toggle("warn", mouseMissing);
+  mouseStat.parentElement.title = mouseMissing
+    ? "Update the Remote Keyboard app on the Flipper to use the trackpad"
+    : "Whether the Flipper app supports the trackpad";
+
+  $("touch-info").textContent = connection.connected
+    ? [connection.deviceName, latency === null ? null : link].filter(Boolean).join(" · ")
+    : "";
+  renderComposeMeta();
+}
+
+function setupStats() {
+  setInterval(() => {
+    if (connection.connected && document.visibilityState === "visible") renderStats();
+  }, 500);
 }
 
 function setupConnection() {
@@ -123,6 +166,8 @@ function setupConnection() {
     if (wasConnected && connection.state === "disconnected" && !disconnecting) {
       showMessage("Connection to the Flipper lost. Reconnect to continue.");
     }
+    if (connection.connected) stats.connect(performance.now());
+    else stats.disconnect();
     wasConnected = connection.connected;
     if (connection.state !== "connected") disconnecting = false;
     if (!connection.connected) {
@@ -218,7 +263,41 @@ async function compose(text, { label }) {
   }
 }
 
+let composeChars = null; // of the text in the box, once a layout is loaded
+
+/** Before sending: how much there is, what the layout lacks, and how long it takes. */
+function countComposeText() {
+  composeChars = layout ? textToStrokes($("compose-text").value, layout) : null;
+  renderComposeMeta();
+}
+
+function renderComposeMeta() {
+  const meta = $("compose-meta");
+  if (!composeChars) {
+    meta.textContent = "";
+    return;
+  }
+  const { chars, skipped } = composeChars;
+  const total = chars.length + skipped;
+  if (total === 0) {
+    meta.textContent = layout.name;
+    return;
+  }
+  const lines = chars.filter(({ char }) => char === "\n").length + 1;
+  const ms = typingTime(chars, clampInterval($("interval").value), stats.latency ?? 0);
+  const time = ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : formatDuration(ms);
+  const parts = [
+    `${total} character${total === 1 ? "" : "s"}`,
+    `${lines} line${lines === 1 ? "" : "s"}`,
+    // Without a measured link only the delays are known
+    `${stats.latency === null ? "at least" : "about"} ${time}`,
+  ];
+  if (skipped > 0) parts.push(`${skipped} not in the ${layout.name} layout`);
+  meta.textContent = parts.join(" · ");
+}
+
 function setupCompose() {
+  $("compose-text").addEventListener("input", countComposeText);
   $("compose-send").addEventListener("click", () => {
     const text = $("compose-text").value;
     compose(text, { label: text.length === 1 ? "character" : "characters" });
@@ -241,9 +320,12 @@ function setupCompose() {
   });
 
   const speed = $("trackpad-speed");
+  const renderSpeed = () => ($("trackpad-speed-value").textContent = `${mouse.speed.toFixed(2)}×`);
   speed.value = mouse.speed = clampSpeed(storage.get("rk.speed", mouse.speed));
+  renderSpeed();
   speed.addEventListener("input", () => {
     mouse.speed = clampSpeed(speed.value);
+    renderSpeed();
     storage.set("rk.speed", String(mouse.speed));
   });
   const natural = $("natural-scroll");
@@ -258,6 +340,7 @@ function setupCompose() {
   interval.addEventListener("change", () => {
     interval.value = clampInterval(interval.value);
     storage.set("rk.interval", interval.value);
+    renderComposeMeta();
   });
 }
 
@@ -288,6 +371,7 @@ async function setupLayouts() {
       layout = await loadLayout(entry.file);
       select.value = entry.id;
       storage.set("rk.layout", entry.id);
+      countComposeText();
     };
     select.addEventListener("change", () =>
       load(select.value).catch((error) => showMessage(`Could not load layout: ${error.message}`)),
@@ -440,6 +524,7 @@ function makeModifierButton({ label, mod }) {
 function makeGroup(id, label, content, { storagePrefix, openByDefault }) {
   const details = document.createElement("details");
   details.className = "key-group";
+  details.dataset.group = id;
   const storageKey = `${storagePrefix}${id}`;
   details.open = storage.get(storageKey, openByDefault ? "1" : "0") === "1";
   details.addEventListener("toggle", () => storage.set(storageKey, details.open ? "1" : "0"));
@@ -537,7 +622,7 @@ function setupRepeat() {
 
 function setupKeys() {
   const groups = $("key-groups");
-  buildKeyGroups(groups, { storagePrefix: "rk.open.", openByDefault: false });
+  buildKeyGroups(groups, { storagePrefix: "rk.open.", openByDefault: roomy });
 
   // Keep focus (and the phone keyboard) in the typing area when tapping keys,
   // so live typing and held modifiers combine, e.g. Alt held + Tab on the keyboard.
@@ -580,8 +665,10 @@ async function init() {
   setupRepeat();
   setupKeys();
   setupTouch();
+  setupStats();
   renderModifiers();
   renderConnection();
+  $("settings").open = roomy;
 
   if (!(await bluetoothSupported())) {
     $("unsupported").hidden = false;
